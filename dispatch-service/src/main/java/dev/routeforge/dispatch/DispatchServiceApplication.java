@@ -1,0 +1,13 @@
+package dev.routeforge.dispatch;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+@SpringBootApplication(scanBasePackages = {"dev.routeforge.dispatch", "dev.routeforge.outbox"})
+@EnableScheduling
+public class DispatchServiceApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(DispatchServiceApplication.class, args);
+    }
+}

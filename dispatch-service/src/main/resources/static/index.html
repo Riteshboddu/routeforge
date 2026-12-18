@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<!--
+  RouteForge live map. Served by the dispatch service at http://localhost:8084/
+  It opens a WebSocket to /ws/live and draws:
+    - drivers as dots (green = available or unknown, blue = on a route)
+    - each active route as a line from its hub through its stops
+  Click a busy driver to simulate a breakdown and watch the orders get re-routed.
+  Leaflet is a small open-source map library; tiles come from OpenStreetMap.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RouteForge live map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    html, body, #map { height: 100%; margin: 0; font-family: system-ui, sans-serif; }
+    #panel { position: absolute; top: 10px; right: 10px; z-index: 1000; background: #fff; padding: 10px 14px;
+             border-radius: 8px; box-shadow: 0 1px 6px rgba(0,0,0,.25); font-size: 14px; line-height: 1.5; }
+    #panel b { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <div><strong>RouteForge</strong> <span id="conn">connecting…</span></div>
+  <div>Drivers: <b id="nDrivers">0</b> (busy <b id="nBusy">0</b>)</div>
+  <div>Routes: pending <b id="nPending">0</b>, assigned <b id="nAssigned">0</b></div>
+  <div style="color:#666;font-size:12px">Click a blue driver to simulate a breakdown</div>
+</div>
+<script>
+  const map = L.map('map').setView([12.9716, 77.5946], 12); // Bengaluru
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+
+  const driverMarkers = new Map();   // driverId -> circle marker
+  const busyDrivers = new Set();
+  let routeLayer = L.layerGroup().addTo(map);
+  const palette = ['#e6194b','#3cb44b','#4363d8','#f58231','#911eb4','#46f0f0','#f032e6','#bcf60c','#008080','#9a6324'];
+
+  function colorFor(id) {               // stable color per route id
+    let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) | 0;
+    return palette[Math.abs(h) % palette.length];
+  }
+
+  function drawDrivers(list) {
+    for (const d of list) {
+      let m = driverMarkers.get(d.driverId);
+      if (!m) {
+        m = L.circleMarker([d.lat, d.lon], { radius: 6, weight: 1, fillOpacity: 0.9 }).addTo(map);
+        m.on('click', () => breakdown(d.driverId));
+        driverMarkers.set(d.driverId, m);
+      }
+      m.setLatLng([d.lat, d.lon]);
+      m.bindTooltip(`${d.driverId} · ${(d.speedMps * 3.6).toFixed(0)} km/h`);
+    }
+    restyleDrivers();
+  }
+
+  function restyleDrivers() {
+    for (const [id, m] of driverMarkers) {
+      const busy = busyDrivers.has(id);
+      m.setStyle({ color: busy ? '#1f4fd1' : '#2e9e44', fillColor: busy ? '#4c7dff' : '#5fd17a' });
+    }
+    document.getElementById('nDrivers').textContent = driverMarkers.size;
+    document.getElementById('nBusy').textContent = busyDrivers.size;
+  }
+
+  function drawRoutes(routes) {
+    routeLayer.clearLayers();
+    busyDrivers.clear();
+    let pending = 0, assigned = 0;
+    for (const r of routes) {
+      const color = colorFor(r.routeId);
+      const pts = [[r.depotLat, r.depotLon], ...r.stops.map(s => [s.lat, s.lon])];
+      const dashed = r.status === 'PENDING';
+      L.polyline(pts, { color, weight: 3, opacity: dashed ? 0.5 : 0.9, dashArray: dashed ? '6 6' : null })
+        .bindTooltip(`${r.status} · ${r.stops.length} stops${r.driverId ? ' · ' + r.driverId : ''}`)
+        .addTo(routeLayer);
+      for (const s of r.stops) L.circleMarker([s.lat, s.lon], { radius: 3, color, weight: 1 }).addTo(routeLayer);
+      L.marker([r.depotLat, r.depotLon], { opacity: 0.6 }).addTo(routeLayer);
+      if (r.status === 'ASSIGNED') { assigned++; busyDrivers.add(r.driverId); } else pending++;
+    }
+    document.getElementById('nPending').textContent = pending;
+    document.getElementById('nAssigned').textContent = assigned;
+    restyleDrivers();
+  }
+
+  async function breakdown(driverId) {
+    if (!busyDrivers.has(driverId)) return;
+    if (!confirm(`Simulate a breakdown for ${driverId}? Their remaining orders will be re-planned.`)) return;
+    await fetch(`/drivers/${encodeURIComponent(driverId)}/unavailable`, { method: 'POST' });
+  }
+
+  function connect() {
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/live`);
+    ws.onopen = () => document.getElementById('conn').textContent = '● live';
+    ws.onclose = () => { document.getElementById('conn').textContent = 'reconnecting…'; setTimeout(connect, 2000); };
+    ws.onmessage = ev => {
+      const msg = JSON.parse(ev.data);
+      if (msg.type === 'drivers') drawDrivers(msg.drivers);
+      if (msg.type === 'routes') drawRoutes(msg.routes);
+    };
+  }
+  connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+server:
+  port: ${PORT:8083}
+
+spring:
+  application.name: optimizer-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    consumer:
+      group-id: optimizer-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false      # we commit offsets ourselves, only AFTER plans are published
+      max-poll-records: 500
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+
+routeforge:
+  optimizer:
+    batch-window-ms: ${BATCH_WINDOW_MS:15000}   # collect orders this long, then solve every zone
+    max-stops-per-solve: ${MAX_STOPS:120}       # bigger zones are split to keep solve time bounded
+    time-limit-ms: ${SOLVER_TIME_LIMIT_MS:1000} # hard cap per zone solve
+    guided-local-search: ${SOLVER_GLS:true}
+    late-penalty-per-second: 10
+    vehicle-capacity: ${VEHICLE_CAPACITY:12}
+    service-time-s: 120
+    solver-threads: ${SOLVER_THREADS:2}         # zones are independent, so solve several at once
+  matrix:
+    osrm-url: ${OSRM_URL:}                       # empty = straight-line distance x detour factor
+    detour-factor: 1.35
+    speed-mps: 6.0                               # ~22 km/h, typical city two-wheeler average
+  topic-partitions: ${TOPIC_PARTITIONS:6}
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus,metrics

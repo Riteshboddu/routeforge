@@ -1,0 +1,30 @@
+# Every value can be overridden with an environment variable, e.g. DB_URL or KAFKA_BOOTSTRAP.
+server:
+  port: ${PORT:8081}
+
+spring:
+  application.name: order-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/orders}
+    username: ${DB_USER:routeforge}
+    password: ${DB_PASSWORD:routeforge}
+    hikari.maximum-pool-size: ${DB_POOL_SIZE:10}   # a knob to tune in the week-5 load test
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all                 # wait until all in-sync replicas have the message
+      properties:
+        enable.idempotence: true  # the producer will not write duplicates when it retries
+    consumer:
+      group-id: order-service
+      auto-offset-reset: earliest
+
+routeforge:
+  outbox:
+    poll-ms: ${OUTBOX_POLL_MS:200}
+    batch-size: ${OUTBOX_BATCH:500}
+  topic-partitions: ${TOPIC_PARTITIONS:6}
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus,metrics
+  metrics.distribution.percentiles-histogram.http.server.requests: true

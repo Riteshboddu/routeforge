@@ -1,0 +1,33 @@
+server:
+  port: ${PORT:8084}
+
+spring:
+  application.name: dispatch-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/dispatch}
+    username: ${DB_USER:routeforge}
+    password: ${DB_PASSWORD:routeforge}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      group-id: dispatch-service
+      auto-offset-reset: earliest
+
+routeforge:
+  dispatch:
+    assign-every-ms: ${ASSIGN_EVERY_MS:2000}   # how often the assignment ILP runs
+    max-pickup-m: ${MAX_PICKUP_M:15000}        # never send a driver further than this to a hub
+    detour-factor: 1.35
+    speed-mps: 6.0
+    driver-stale-seconds: 60                    # ignore drivers we have not heard from recently
+  outbox:
+    poll-ms: 200
+    batch-size: 500
+  topic-partitions: ${TOPIC_PARTITIONS:6}
+
+management:
+  endpoints.web.exposure.include: health,info,prometheus,metrics
